@@ -1,0 +1,9 @@
+# colcon build outputs (rebuild with: colcon build --symlink-install)
+f1tenth-main/build/
+f1tenth-main/install/
+f1tenth-main/log/
+__pycache__/
+*.pyc
+# local backups and the compiled desktop launcher
+backup/
+F1TENTH控制台

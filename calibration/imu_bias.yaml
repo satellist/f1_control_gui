@@ -1,0 +1,6 @@
+# 2026-11-19 16:20:01 靜止量測 504 筆
+units: vesc   # /sensors/imu/raw 的原始單位
+gyro_bias: [-0.010118, 0.003168, 0.008497]   # rad/s
+gravity_mean: [0.5269, 1.0367, 10.3552]   # m/s^2
+tilt_deg: 6.41
+samples: 504

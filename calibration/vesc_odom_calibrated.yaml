@@ -1,0 +1,12 @@
+# 由 car_calibration 產生。vesc_to_odom 公式 v = (-ERPM - offset) / gain
+# 前進時 ERPM 為正，所以 gain 取負值，前進速度才會是正的
+# 用法：ros2 run vesc_ackermann vesc_to_odom_node --ros-args --params-file <這個檔> -r odom:=/vesc/odom
+vesc_to_odom_node:
+  ros__parameters:
+    speed_to_erpm_gain: -4532.8
+    speed_to_erpm_offset: 0.0
+    speed_deadband: 0.05
+    publish_tf: false
+    use_servo_cmd_to_calc_angular_velocity: false
+    odom_frame: odom
+    base_frame: base_link
