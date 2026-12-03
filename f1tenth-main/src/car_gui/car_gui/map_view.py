@@ -30,6 +30,9 @@ class MapView(QWidget):
         self._pick_start = None     # 世界座標 (x, y)
         self._pick_end = None
         self._candidate = None      # (x, y, yaw, Nx2 雷達點(map 座標) or None, 標籤)
+        self._opponent = None       # 雙車通訊收到的對方 (x, y, yaw, 標籤)
+        self._candidates = []       # 超車候選路徑 [(Nx2 點列, 可行?)]
+        self._target = None         # 超車決策選中的路徑 (Nx2 點列, 標籤)
 
     # ------------------------------------------------------------------ setters
     def set_pick_mode(self, on):
@@ -63,6 +66,19 @@ class MapView(QWidget):
 
     def set_scan(self, pts):
         self._scan = pts
+        self.update()
+
+    def set_opponent(self, pose, label=''):
+        """顯示對方車子（青色）；pose=None 清除。"""
+        new = None if pose is None else (pose[0], pose[1], pose[2], label)
+        if new != self._opponent:
+            self._opponent = new
+            self.update()
+
+    def set_overtake(self, candidates, target=None, label=''):
+        """超車視覺化：candidates = [(Nx2, 可行?)]；target = Nx2 選中的路徑或 None。"""
+        self._candidates = list(candidates or [])
+        self._target = None if target is None or len(target) < 2 else (target, label)
         self.update()
 
     def set_waypoints(self, pts):
@@ -152,6 +168,24 @@ class MapView(QWidget):
                 r = QPointF(a.x() + L * 0.6 * math.cos(ang - 2.5), a.y() + L * 0.6 * math.sin(ang - 2.5))
                 p.drawPolygon(QPolygonF([tip, l, r]))
 
+        # 超車候選路徑（綠 = 可行、暗紅虛線 = 被排除）+ 選中的路徑（洋紅粗線）
+        for pts, ok in self._candidates:
+            if len(pts) < 2:
+                continue
+            pen = QPen(QColor(80, 230, 120, 200) if ok else QColor(200, 70, 70, 150), 2)
+            if not ok:
+                pen.setStyle(Qt.DashLine)
+            p.setPen(pen)
+            p.drawPolyline(QPolygonF([self._w2s(x, y, frame, vt) for x, y in pts]))
+        if self._target is not None:
+            tpts, tlabel = self._target
+            p.setPen(QPen(QColor(255, 0, 220), 5, cap=Qt.RoundCap, join=Qt.RoundJoin))
+            poly = QPolygonF([self._w2s(x, y, frame, vt) for x, y in tpts])
+            p.drawPolyline(poly)
+            if tlabel:
+                p.setPen(QColor(255, 120, 240))
+                p.drawText(poly[-1] + QPointF(8, -8), tlabel)
+
         # 雷達點
         if self._scan is not None and len(self._scan):
             p.setPen(QPen(QColor(255, 60, 60), 3, cap=Qt.RoundCap))
@@ -160,6 +194,15 @@ class MapView(QWidget):
         # 車子（縮小時至少畫成固定大小，才看得到）
         if self._pose is not None:
             self._draw_car(p, *self._pose, frame, vt, QColor(255, 170, 0))
+
+        # 對方車子（雙車通訊，青色）
+        if self._opponent is not None:
+            ox_, oy_, oyaw_, olabel = self._opponent
+            self._draw_car(p, ox_, oy_, oyaw_, frame, vt, QColor(0, 200, 230))
+            if olabel:
+                pos = self._w2s(ox_, oy_, frame, vt)
+                p.setPen(QColor(120, 230, 255))
+                p.drawText(pos + QPointF(14, -14), olabel)
 
         # 重定位候選（綠色）
         if self._candidate is not None:

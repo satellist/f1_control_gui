@@ -9,6 +9,8 @@
   ⑤ 自走：Cartographer 純定位（自動找位置 / 在地圖上指定位置）+ Pure Pursuit 沿中心線自走
   ⑥ 校正：IMU bias / 安裝方向、輪速計 ERPM 換算、雷達外參、時間戳（car_calibration 套件）
   ⑦ 監控：Jetson CPU/GPU/RAM/溫度/功耗、VESC 電壓電流溫度、指令、雷達、IMU 即時數值 + 走勢圖
+  ⑧ 雙車：ESP32-C3 雙車通訊（car_v2v）連線狀態、對方位置 / 前後距離、文字訊息收發
+  ⑨ 超車：超車策略（overtaking_ros2 + car_overtake）啟動、決策狀態、候選路徑視覺化、啟用控制
 """
 import collections
 import datetime
@@ -49,6 +51,18 @@ try:
 except ImportError as _e:
     MonitorTab = None
     MONITOR_IMPORT_ERROR = str(_e)
+
+try:
+    from car_gui.v2v_tab import V2VTab
+except ImportError as _e:
+    V2VTab = None
+    V2V_IMPORT_ERROR = str(_e)
+
+try:
+    from car_gui.overtake_tab import OvertakeTab
+except ImportError as _e:
+    OvertakeTab = None
+    OVERTAKE_IMPORT_ERROR = str(_e)
 
 
 # ====================================================================== 路徑
@@ -99,6 +113,8 @@ TITLES = collections.OrderedDict([
     ('logger', '路徑錄製'),
     ('bridge', 'drive→VESC'),
     ('pursuit', 'Pure Pursuit'),
+    ('v2v', '雙車通訊'),
+    ('overtake', '超車策略'),
 ])
 
 
@@ -252,7 +268,8 @@ class MainWindow(QMainWindow):
         self.lbl_scan = QLabel()
         self.lbl_tf = QLabel()
         self.lbl_mode = QLabel()
-        for w in (self.lbl_vesc, self.lbl_scan, self.lbl_tf, self.lbl_mode):
+        self.lbl_v2v = QLabel('雙車 未啟動')
+        for w in (self.lbl_vesc, self.lbl_scan, self.lbl_tf, self.lbl_mode, self.lbl_v2v):
             w.setStyleSheet('font-size: 15px; padding: 4px 10px; border-radius: 6px; background: #333; color: #eee;')
             top.addWidget(w)
         top.addStretch(1)
@@ -340,6 +357,18 @@ class MainWindow(QMainWindow):
         right.setSizes([520, 300])
         split.addWidget(right)
         split.setSizes([460, 940])
+
+        # ⑧ 雙車（用到 ⑤ 的路徑 CSV 和右邊的地圖，所以最後才建）
+        if V2VTab is not None:
+            self.v2v_tab = V2VTab(self, WS)
+            self.tabs.addTab(self._scroll(self.v2v_tab), '⑧ 雙車')
+        else:
+            self.tabs.addTab(self._note(f'雙車分頁載入失敗：{V2V_IMPORT_ERROR}'), '⑧ 雙車')
+        if OvertakeTab is not None:
+            self.overtake_tab = OvertakeTab(self, WS, DATA_DIR_DEFAULT)
+            self.tabs.addTab(self._scroll(self.overtake_tab), '⑨ 超車')
+        else:
+            self.tabs.addTab(self._note(f'超車分頁載入失敗：{OVERTAKE_IMPORT_ERROR}'), '⑨ 超車')
 
     @staticmethod
     def _scroll(w):
@@ -702,6 +731,8 @@ class MainWindow(QMainWindow):
         'bridge': ['drive_to_vesc_bridge'],
         'pursuit': ['pure_pursuit_tf'],
         'logger': ['waypoint_logger_tf'],
+        'v2v': ['v2v_bridge'],
+        'overtake': ['overtake.launch.py', 'vehicle.launch.py', 'lib/overtaking_ros2/', 'lib/car_overtake/'],
     }
 
     def _external_pids(self, key):
@@ -1240,6 +1271,8 @@ class MainWindow(QMainWindow):
             self.log('gui', f'❌ 讀取 {p} 失敗: {e}')
 
     def start_pursuit_only(self):
+        if getattr(self, 'overtake_tab', None) is not None:
+            self.overtake_tab.disable()   # 兩個控制器不能同時送 /drive
         csv_path = self.auto_csv.text()
         if not os.path.isfile(csv_path):
             QMessageBox.warning(self, '找不到檔案', f'找不到路徑 {csv_path}')
@@ -1320,6 +1353,8 @@ class MainWindow(QMainWindow):
         # bridge 留著，讓它把停車指令送到 VESC；之後手動或全部關閉再收
 
     def emergency_stop(self):
+        if getattr(self, 'overtake_tab', None) is not None:
+            self.overtake_tab.disable()
         if self.map_view.pick_mode():
             self.btn_pick.setChecked(False)
         self.chk_kb.setChecked(False)
@@ -1637,6 +1672,8 @@ class MainWindow(QMainWindow):
                 ev.ignore()
                 return
         self._save_settings()
+        if getattr(self, 'overtake_tab', None) is not None:
+            self.overtake_tab.disable()
         self.chk_kb.setChecked(False)
         for _ in range(3):
             self.ros.publish_stop()

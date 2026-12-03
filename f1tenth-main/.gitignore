@@ -11,3 +11,4 @@ rosbag2_*/
 .vscode/
 .idea/
 .DS_Store
+.stale_build_from_20261119/
